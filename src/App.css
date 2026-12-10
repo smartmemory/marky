@@ -187,6 +187,19 @@ html, body, #root {
   color: var(--fg);
 }
 
+/* Zoom: the nord theme sizes text and spacing in rem (via --text-* and
+   --spacing), which ignores the editor's own font-size, so scaling only the
+   ProseMirror font-size changed line boxes but not the text. Scale the
+   theme's size variables by the zoom factor instead. */
+.milkdown {
+  --spacing: calc(0.25rem * var(--marky-zoom, 1));
+  --text-sm: calc(0.875rem * var(--marky-zoom, 1));
+  --text-base: calc(1rem * var(--marky-zoom, 1));
+  --text-xl: calc(1.25rem * var(--marky-zoom, 1));
+  --text-2xl: calc(1.5rem * var(--marky-zoom, 1));
+  --text-3xl: calc(1.875rem * var(--marky-zoom, 1));
+}
+
 .milkdown .ProseMirror {
   font-size: calc(16px * var(--marky-zoom, 1));
   /* Fill the visible area so clicking anywhere on a blank page focuses the
