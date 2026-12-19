@@ -23,6 +23,8 @@ struct Registry {
     windows: HashMap<String, Document>,
     next: usize,
     quit_prompt: bool,
+    /// Saved untitled drafts from the last run that no window has taken yet.
+    drafts: Vec<String>,
 }
 
 // Launch Services may send Opened before Tauri constructs its configured
@@ -39,7 +41,9 @@ impl Registry {
     fn dirty_documents(&self) -> BTreeSet<(String, String)> {
         self.windows
             .iter()
-            .filter(|(_, doc)| doc.dirty)
+            // An untitled document is kept as a draft and restored next launch, so it
+            // never needs a "discard and quit" prompt.
+            .filter(|(_, doc)| doc.dirty && doc.path.is_some())
             .map(|(label, doc)| {
                 let name = doc
                     .path
@@ -169,8 +173,10 @@ pub fn initial_document(window: WebviewWindow, last: Option<PathBuf>) -> Option<
     let state = window.state::<Documents>();
     let mut registry = state.0.lock().unwrap();
     let only_window = registry.windows.len() == 1;
+    // Saved drafts take the startup window ahead of "reopen last file".
+    let no_drafts = registry.drafts.is_empty();
     let document = registry.windows.entry(window.label().into()).or_default();
-    if only_window && !document.ready && window.label() == "main" && document.path.is_none() {
+    if only_window && no_drafts && !document.ready && window.label() == "main" && document.path.is_none() {
         document.path = last.filter(|p| p.is_file()).and_then(|p| identity(&p).ok());
     }
     document.ready = true;
@@ -207,6 +213,111 @@ pub fn claim_document(
         .or_default()
         .path = path;
     Ok(true)
+}
+
+// Untitled documents: kept in the app data folder while they have text, so
+// unsaved untitled files survive quitting (like TextMate) and come back next launch.
+fn drafts_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join("drafts"))
+        .map_err(|e| e.to_string())
+}
+
+fn draft_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Invalid draft id".into());
+    }
+    Ok(drafts_dir(app)?.join(format!("{id}.md")))
+}
+
+/// Called once at startup: queue saved drafts and open a window for each one
+/// the startup window will not take.
+pub fn restore_drafts(app: &AppHandle) {
+    let Ok(dir) = drafts_dir(app) else { return };
+    let mut found: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if path.extension()?.to_str()? != "md" {
+                return None;
+            }
+            let meta = entry.metadata().ok()?;
+            if meta.len() == 0 {
+                return None;
+            }
+            Some((meta.modified().ok()?, path.file_stem()?.to_str()?.to_string()))
+        })
+        .collect();
+    if found.is_empty() {
+        return;
+    }
+    found.sort();
+    let state = app.state::<Documents>();
+    let extra = {
+        let mut registry = state.0.lock().unwrap();
+        let main_free = registry
+            .windows
+            .get("main")
+            .is_some_and(|d| d.path.is_none());
+        registry.drafts = found.into_iter().map(|(_, id)| id).collect();
+        registry.drafts.len() - usize::from(main_free)
+    };
+    for _ in 0..extra {
+        if let Err(e) = open_one(app, None, false) {
+            eprintln!("Restore draft window: {e}");
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct Draft {
+    id: String,
+    text: String,
+}
+
+#[tauri::command]
+pub fn claim_draft(window: WebviewWindow) -> Option<Draft> {
+    let state = window.state::<Documents>();
+    let id = {
+        let mut registry = state.0.lock().unwrap();
+        if registry
+            .windows
+            .get(window.label())
+            .is_some_and(|d| d.path.is_some())
+            || registry.drafts.is_empty()
+        {
+            return None;
+        }
+        registry.drafts.remove(0)
+    };
+    let file = draft_file(window.app_handle(), &id).ok()?;
+    match std::fs::read_to_string(&file) {
+        Ok(text) => Some(Draft { id, text }),
+        Err(e) => {
+            eprintln!("Could not read draft {}: {e}", file.display());
+            None
+        }
+    }
+}
+
+#[tauri::command]
+pub fn save_draft(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    let file = draft_file(&app, &id)?;
+    std::fs::create_dir_all(file.parent().ok_or("No drafts folder")?).map_err(|e| e.to_string())?;
+    let temp = file.with_extension("md.tmp");
+    std::fs::write(&temp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&temp, &file).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_draft(app: AppHandle, id: String) -> Result<(), String> {
+    match std::fs::remove_file(draft_file(&app, &id)?) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -427,7 +538,10 @@ mod tests {
             listed,
             BTreeSet::from([("main".into(), "/draft/a.md".into())])
         );
+        // Untitled documents are kept as drafts, so they never need consent.
         registry.windows.get_mut("doc-2").unwrap().dirty = true;
+        assert!(registry.dirty_documents().is_subset(&listed));
+        registry.windows.get_mut("doc-2").unwrap().path = Some("/draft/c.md".into());
         assert!(!registry.dirty_documents().is_subset(&listed));
         registry.windows.remove("doc-2");
         assert!(registry.dirty_documents().is_subset(&listed));

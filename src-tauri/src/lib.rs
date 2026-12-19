@@ -117,6 +117,9 @@ pub fn run() {
             document_menu,
             quit_documents,
             unsaved_documents,
+            claim_draft,
+            save_draft,
+            delete_draft,
             set_as_default_markdown_handler,
         ])
         .setup(|app| {
@@ -128,6 +131,7 @@ pub fn run() {
             ) {
                 eprintln!("Open files: {e}");
             }
+            restore_drafts(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

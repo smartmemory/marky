@@ -27,9 +27,10 @@ import { MarkyEditor, type EditorGetter } from "./Editor";
 import { FindReplace } from "./FindReplace";
 import { FrontmatterPanel } from "./FrontmatterPanel";
 import { splitFrontmatter, joinFrontmatter } from "./frontmatter";
+import { PlainEditor } from "./PlainEditor";
 import { watchDocument } from "./watchDocument";
 import { pickStartupFile } from "./startup";
-import { classifyLink, isOpenableFile } from "./links";
+import { classifyLink, isOpenableFile, isPlainTextFile } from "./links";
 import { NavHistory } from "./navHistory";
 import { scrollToFragment } from "./linkFollowPlugin";
 import {
@@ -105,6 +106,8 @@ function App() {
   const [body, setBody] = useState("");
   const [frontmatter, setFrontmatter] = useState<string | null>(null);
   const [closeDelim, setCloseDelim] = useState<"---" | "...">("---");
+  // Text files open in plain mode, chosen when the file loads (not by later Save As).
+  const [plain, setPlain] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [dirty, renderDirty] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
@@ -204,8 +207,8 @@ function App() {
   }, [checkForUpdates]);
 
   // Stash latest values in refs so the menu's static action callbacks see fresh state.
-  const stateRef = useRef({ body, frontmatter, closeDelim, path, dirty, recents });
-  stateRef.current = { body, frontmatter, closeDelim, path, dirty, recents };
+  const stateRef = useRef({ body, frontmatter, closeDelim, path, dirty, recents, plain });
+  stateRef.current = { body, frontmatter, closeDelim, path, dirty, recents, plain };
 
   const diskContents = useRef("");
   const editedBody = useRef<(() => string) | null>(null);
@@ -216,6 +219,35 @@ function App() {
     renderDirty(next);
     void invoke("document_edited", { dirty: next }).catch(console.error);
   }, []);
+
+  // Untitled documents are mirrored to a draft file so they survive quitting.
+  const draftId = useRef<string | null>(null);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearDraft = useCallback(() => {
+    if (draftTimer.current) clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+    const id = draftId.current;
+    draftId.current = null;
+    if (id) void invoke("delete_draft", { id }).catch(console.error);
+  }, []);
+
+  const scheduleDraft = useCallback(() => {
+    if (stateRef.current.path) return;
+    if (draftTimer.current) clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(() => {
+      draftTimer.current = null;
+      const s = stateRef.current;
+      if (s.path) return;
+      const text = joinFrontmatter(s.frontmatter, editedBody.current?.() ?? s.body, s.closeDelim);
+      if (!text.trim()) {
+        clearDraft();
+        return;
+      }
+      draftId.current ??= crypto.randomUUID();
+      void invoke("save_draft", { id: draftId.current, text }).catch(console.error);
+    }, 300);
+  }, [clearDraft]);
 
   const getEditorRef = useRef<EditorGetter | null>(null);
   const onEditorReady = useCallback((g: EditorGetter) => {
@@ -234,6 +266,15 @@ function App() {
         ed.action((ctx) => scrollToFragment(ctx.get(editorViewCtx), fragment));
       }
     }));
+  }, []);
+
+  // Plain mode has no ProseMirror editor: finish the pending restore against the textarea.
+  const onPlainReady = useCallback((el: HTMLTextAreaElement) => {
+    getEditorRef.current = null;
+    const restore = pendingRestore.current;
+    if (!restore) return;
+    pendingRestore.current = null;
+    el.scrollTop = restore.scrollTop;
   }, []);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -382,9 +423,12 @@ function App() {
           return false;
         }
       } else if (!await invoke<boolean>("claim_document", { path: target })) return false;
+      clearDraft();
       diskContents.current = text;
       pendingRestore.current = restore;
-      const split = splitFrontmatter(text);
+      const isPlain = isPlainTextFile(target);
+      const split = isPlain ? { fm: null, body: text, closeDelim: "---" as const } : splitFrontmatter(text);
+      setPlain(isPlain);
       setFrontmatter(split.fm);
       editedBody.current = null;
       setBody(split.body);
@@ -396,7 +440,7 @@ function App() {
       localStorage.setItem(LAST_FILE_KEY, target);
       return true;
     },
-    [pushRecent],
+    [pushRecent, clearDraft],
   );
 
   // All file-opening entry points go through here; history traversal uses loadPath directly.
@@ -588,6 +632,7 @@ function App() {
         }
         diskContents.current = contents;
         recordSavedPath(target);
+        clearDraft();
         setPath(target);
         if (snapshot === editedBody.current && frontmatter === stateRef.current.frontmatter) setDirty(false);
         pushRecent(target);
@@ -599,7 +644,7 @@ function App() {
     } finally {
       saving.current = false;
     }
-  }, [pushRecent, recordSavedPath, setDirty]);
+  }, [pushRecent, recordSavedPath, setDirty, clearDraft]);
 
   const handleSave = useCallback(() => saveDocument(false), [saveDocument]);
   const handleSaveAs = useCallback(() => saveDocument(true), [saveDocument]);
@@ -611,7 +656,7 @@ function App() {
     try {
       const text = await readTextFile(p);
       diskContents.current = text;
-      const split = splitFrontmatter(text);
+      const split = stateRef.current.plain ? { fm: null, body: text, closeDelim: "---" as const } : splitFrontmatter(text);
       setFrontmatter(split.fm);
       editedBody.current = null;
       setBody(split.body);
@@ -633,13 +678,16 @@ function App() {
       if (asking) return;
       asking = true;
       try {
-        if (await confirmDiscard()) await win.destroy();
+        if (await confirmDiscard()) {
+          clearDraft();
+          await win.destroy();
+        }
       } finally {
         asking = false;
       }
     });
     return () => { void unlisten.then(fn => fn()); };
-  }, [confirmDiscard]);
+  }, [confirmDiscard, clearDraft]);
 
   const handleSetAsDefault = useCallback(async () => {
     try {
@@ -688,7 +736,7 @@ function App() {
   }, []);
 
   const handleInsertFrontmatter = useCallback(() => {
-    if (stateRef.current.frontmatter !== null) return;
+    if (stateRef.current.frontmatter !== null || stateRef.current.plain) return;
     setFrontmatter("");
     setCloseDelim("---");
     setDirty(true);
@@ -729,7 +777,7 @@ function App() {
         setDirty(true);
         return;
       }
-      const split = splitFrontmatter(text);
+      const split = stateRef.current.plain ? { fm: null, body: text, closeDelim: "---" as const } : splitFrontmatter(text);
       editedBody.current = null;
       setBody(split.body);
       setFrontmatter(split.fm);
@@ -761,14 +809,28 @@ function App() {
       const last = pickStartupFile(null, loadReopenLast(), localStorage.getItem(LAST_FILE_KEY));
       pendingFile.current ??= invoke<string | null>("initial_document", { last: last?.path ?? null });
       const target = await pendingFile.current;
-      if (target) await accept(target);
+      if (target) {
+        await accept(target);
+        return;
+      }
+      // No file for this window: take a saved untitled draft from the last run, if any.
+      const draft = await invoke<{ id: string; text: string } | null>("claim_draft");
+      if (!draft || cancelled) return;
+      draftId.current = draft.id;
+      const split = splitFrontmatter(draft.text);
+      editedBody.current = null;
+      setFrontmatter(split.fm);
+      setBody(split.body);
+      setCloseDelim(split.closeDelim);
+      setEditorKey((k) => k + 1);
+      setDirty(true);
     }, win.label === "main" ? 100 : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       void listener.then(fn => fn());
     };
-  }, [loadPath, refreshHistory]);
+  }, [loadPath, refreshHistory, setDirty]);
 
   // Drag-drop file onto the window
   useEffect(() => {
@@ -1187,17 +1249,20 @@ function App() {
   const handleChange = useCallback((readMarkdown: () => string) => {
     editedBody.current = readMarkdown;
     setDirty(true);
-  }, []);
+    scheduleDraft();
+  }, [scheduleDraft]);
 
   const handleFrontmatterChange = useCallback((next: string) => {
     setFrontmatter(next);
     setDirty(true);
-  }, []);
+    queueMicrotask(scheduleDraft);
+  }, [scheduleDraft]);
 
   const handleFrontmatterRemove = useCallback(() => {
     setFrontmatter(null);
     setDirty(true);
-  }, []);
+    queueMicrotask(scheduleDraft);
+  }, [scheduleDraft]);
 
   return (
     <main className="app">
@@ -1235,6 +1300,14 @@ function App() {
             onRemove={handleFrontmatterRemove}
           />
         )}
+        {plain ? (
+          <PlainEditor
+            key={editorKey}
+            initial={body}
+            onChange={handleChange}
+            onReady={onPlainReady}
+          />
+        ) : (
         <MarkyEditor
           key={editorKey}
           initial={body}
@@ -1242,6 +1315,7 @@ function App() {
           onReady={onEditorReady}
           onFollowLink={handleFollowLink}
         />
+        )}
       </section>
     </main>
   );

@@ -77,6 +77,11 @@ function resolveRelative(baseDir: string, relative: string): string {
   return unixAbsolute ? `/${joined}` : joined;
 }
 
+/** Text files open in plain mode (no markdown parsing, saved back unchanged). */
+export function isPlainTextFile(path: string): boolean {
+  return path.toLowerCase().endsWith(".txt");
+}
+
 /** Does this local path have an extension Marky will open? */
 export function isOpenableFile(path: string): boolean {
   const i = path.lastIndexOf(".");

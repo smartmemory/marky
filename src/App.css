@@ -472,3 +472,22 @@ html, body, #root {
     color: #2e7dd7;
   }
 }
+
+/* Plain mode (text files): raw text, no markdown rendering. */
+.marky-plain {
+  display: block;
+  width: 100%;
+  min-height: calc(100vh - 120px);
+  box-sizing: border-box;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: calc(14px * var(--marky-zoom, 1));
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

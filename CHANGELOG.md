@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.1.14
+
+### Added
+- Plain mode for `.txt` files (TYPES-1, text part): the raw text in a monospace box, nothing parsed, and a file you did not edit is never rewritten. Edited files keep their line endings (CRLF stays CRLF).
+- Unsaved untitled documents are kept in the app data folder as you type and come back, edits intact, after quitting and relaunching (like TextMate). They are removed when you save, or close the window and choose Discard. Quit no longer asks about untitled documents.
+
 ## v0.1.13
 
 ### Added
