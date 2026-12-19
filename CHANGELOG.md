@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.1.13
+
+### Added
+- `.txt` files are registered with the OS (Open With / double-click), and Save As offers `.txt`. "Set as Default" now covers plain text files too. Opening via the Open dialog, the `marky` command and links already worked.
+
+### Fixed
+- Marky no longer quits when you close the last document window. Clicking the Dock icon with no windows opens a new document. Cmd+Q still quits.
+
 ### Planned
 - SHARE-1 online sharing and collaborative editing: design, plan and contract in `docs/features/SHARE-1/` (PLANNED, nothing built). Relay is self-hosted; v1 states that the server operator can read shared documents. New `ROADMAP.md` lists RENDER-1 and SHARE-1.
 

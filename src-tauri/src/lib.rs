@@ -50,8 +50,10 @@ fn set_as_default_markdown_handler(app: tauri::AppHandle) -> Result<(), String> 
         "net.daringfireball.markdown",
         "public.markdown",
         "com.gruber.markdown",
+        "public.plain-text",
     ];
     let mut last_status: i32 = 0;
+    let mut any_ok = false;
     for uti in utis {
         let content_type = CFString::new(uti);
         let handler = CFString::new(&bundle_id);
@@ -63,9 +65,13 @@ fn set_as_default_markdown_handler(app: tauri::AppHandle) -> Result<(), String> 
             )
         };
         if status == 0 {
-            return Ok(());
+            any_ok = true;
+        } else {
+            last_status = status;
         }
-        last_status = status;
+    }
+    if any_ok {
+        return Ok(());
     }
     Err(format!(
         "Launch Services declined to set Marky as the default handler (status {last_status})."
@@ -135,6 +141,18 @@ pub fn run() {
                 urls.into_iter().filter_map(|url| url.to_file_path().ok()),
             ) {
                 eprintln!("Open files: {e}");
+            }
+        }
+        // Closing the last window keeps Marky running (code is None); explicit
+        // quits go through app.exit(code) and carry Some(code).
+        RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            if let Err(e) = open_one(app, None, false) {
+                eprintln!("Open new document: {e}");
             }
         }
         RunEvent::WindowEvent {

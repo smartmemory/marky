@@ -71,7 +71,7 @@ fn focus(app: &AppHandle, label: &str) {
     }
 }
 
-fn open_one(app: &AppHandle, path: Option<PathBuf>, reuse: bool) -> Result<(), String> {
+pub fn open_one(app: &AppHandle, path: Option<PathBuf>, reuse: bool) -> Result<(), String> {
     let path = path.as_deref().map(identity).transpose()?;
     let state = app.state::<Documents>();
     let mut registry = state.0.lock().unwrap();

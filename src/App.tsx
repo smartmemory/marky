@@ -550,7 +550,7 @@ function App() {
     try {
       const originalPath = stateRef.current.path;
       const pickPath = (defaultPath?: string) => save({
-        filters: [{ name: "Markdown", extensions: ["md"] }],
+        filters: [{ name: "Markdown", extensions: ["md", "markdown", "txt"] }],
         defaultPath,
       });
       let target = originalPath && !saveAs ? originalPath : await pickPath(originalPath ?? undefined);
@@ -644,7 +644,7 @@ function App() {
   const handleSetAsDefault = useCallback(async () => {
     try {
       await invoke<void>("set_as_default_markdown_handler");
-      await message("Marky is now the default app for Markdown files.", {
+      await message("Marky is now the default app for Markdown and text files.", {
         title: "Default handler set",
         kind: "info",
       });
@@ -1109,7 +1109,7 @@ function App() {
           await PredefinedMenuItem.new({ item: "Separator" }),
           await MenuItem.new({
             id: menuId("set-default"),
-            text: "Set as Default for Markdown Files",
+            text: "Set as Default for Markdown and Text Files",
             action: () => handleSetAsDefault(),
           }),
           await PredefinedMenuItem.new({ item: "Separator" }),

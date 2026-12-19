@@ -1,6 +1,6 @@
 [package]
 name = "marky"
-version = "0.1.12"
+version = "0.1.13"
 description = "A fast, lightweight markdown editor"
 authors = ["SmartMemory"]
 edition = "2021"
