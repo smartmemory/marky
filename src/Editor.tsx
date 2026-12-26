@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 
 import "@milkdown/theme-nord/style.css";
 import { mermaidPlugin } from "./mermaidPlugin";
+import { pasteLineBreaks, preformattedLineBreaks } from "./pastePlugin";
 import { searchPlugin } from "./searchPlugin";
 import { createLinkFollowPlugin } from "./linkFollowPlugin";
 
@@ -40,6 +41,8 @@ function MilkdownEditor({ initial, onChange, onReady, onFollowLink }: Props) {
       .use(commonmark)
       .use(gfm)
       .use(history)
+      .use(preformattedLineBreaks)
+      .use(pasteLineBreaks) // before clipboard: the first paste handler wins
       .use(clipboard)
       .use($prose(ctx => new Plugin({
         view: () => ({

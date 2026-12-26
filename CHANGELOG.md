@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.1.15
+
+### Fixed
+- Pasting text with line breaks keeps them. Before, single newlines in pasted plain text (and in preformatted text copied from web pages) turned into spaces. Pasted Markdown still becomes headings, lists and code blocks.
+
 ## v0.1.14
 
 ### Added
